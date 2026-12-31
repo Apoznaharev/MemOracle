@@ -21,15 +21,15 @@ class FeaturesTest(unittest.IsolatedAsyncioTestCase):
         self.db.db.close()
         self.tmp.cleanup()
 
-    async def test_sharing(self):
+    async def test_daily_without_share_button_and_legacy_link(self):
         await self.app.message(message(2,DAILY))
         await self.app.jobs[2]
         sent=self.api.out[-1]
         buttons=sent['reply_markup'].inline_keyboard
-        self.assertEqual(buttons[1][0].text,'Поделиться предсказанием')
-        self.assertIsNone(buttons[1][0].url)
+        self.assertEqual([[b.text for b in row] for row in buttons],[['👍','👎'],[REMIND,LEVEL]])
+        self.assertEqual(self.db.n('SELECT count(*) FROM shares'),0)
         self.assertNotIn('caption',sent)
-        token=buttons[1][0].switch_inline_query
+        token=self.app.share_query(self.db.n('SELECT mid FROM predictions'))
         self.assertTrue(token.startswith('p_'))
         start='/start '+token
         self.db.db.close()
@@ -49,15 +49,16 @@ class FeaturesTest(unittest.IsolatedAsyncioTestCase):
         await self.app.message(message(3,start))
         self.assertIn('уже нет',self.api.out[-1]['text'])
 
-    async def test_share_existing_prediction_without_reroll(self):
+    async def test_existing_prediction_without_share_or_reroll(self):
         self.db.issued_ok(2,self.day,1,False)
         await self.app.message(message(2,DAILY))
         self.assertEqual(self.api.out[-1]['text'],AGAIN)
-        self.assertIn('reopen',str(self.api.out[-1]['reply_markup']))
+        self.assertNotIn('reopen',str(self.api.out[-1]['reply_markup']))
+        self.assertNotIn('Поделиться',str(self.api.out[-1]['reply_markup']))
         await self.app.callback(cb('reopen',2))
         self.assertEqual(self.api.out[-1]['photo'],picture(1))
-        self.assertIn('Поделиться предсказанием',str(self.api.out[-1]['reply_markup']))
-        self.assertEqual(self.db.n('SELECT mid FROM shares'),1)
+        self.assertNotIn('Поделиться',str(self.api.out[-1]['reply_markup']))
+        self.assertEqual(self.db.n('SELECT count(*) FROM shares'),0)
         self.assertEqual(self.db.n('SELECT count(*) FROM predictions'),1)
         self.assertFalse(self.app.jobs)
         await self.app.message(message(2,DAILY,group=True))
@@ -72,14 +73,13 @@ class FeaturesTest(unittest.IsolatedAsyncioTestCase):
         await self.app.message(message(1,STATS))
         self.assertIn('Мемов в колоде — 3',self.api.out[-1]['text'])
 
-    async def test_random_inline_photo(self):
+    async def test_random_ratings_only_and_legacy_link(self):
         await self.app.message(message(2,RANDOM))
         sent=self.api.out[-1]
         keys=sent['reply_markup'].inline_keyboard
-        self.assertEqual(len(keys),2)
-        self.assertEqual(keys[1][0].text,'Поделиться мемом')
-        self.assertIsNone(keys[1][0].url)
-        token=keys[1][0].switch_inline_query
+        self.assertEqual([[b.text for b in row] for row in keys],[['👍','👎']])
+        self.assertEqual(self.db.n('SELECT count(*) FROM shares'),0)
+        token=self.app.share_query(self.db.n('SELECT mid FROM share_photos'),False)
         self.assertTrue(token.startswith('m_'))
         q=NS(query=token,offset='',answer=AsyncMock())
         await self.app.inline_photo(q)
@@ -91,7 +91,7 @@ class FeaturesTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result.input_message_content)
         await self.app.message(message(3,'/start '+token))
         self.assertEqual(self.api.out[-2]['photo'],sent['photo'])
-        self.assertEqual(self.api.out[-2]['reply_markup'].inline_keyboard[1][0].switch_inline_query,token)
+        self.assertEqual(self.api.out[-2]['reply_markup'].inline_keyboard,keys)
         self.assertIn('Вам прислали мем',self.api.out[-1]['text'])
         self.assertEqual(self.db.n('SELECT count(*) FROM predictions'),0)
         self.db.remove(self.db.n('SELECT mid FROM shares'))

@@ -70,15 +70,8 @@ class Oracle(Features):
         if uid in self.jobs: return await self.say(chat,AGAIN)
         previous=self.db.one('SELECT mid FROM predictions WHERE uid=? AND day=?',uid,day)
         if previous:
-            # Keep the original refusal, but make pre-upgrade predictions shareable.
             mid=previous['mid']
-            keys=None
-            if chat==uid and self.db.active(mid):
-                if self.db.one('SELECT 1 FROM share_photos WHERE mid=?',mid):
-                    keys=self.photo_keys(mid,True)
-                else:
-                    # Old draws have no reusable Telegram photo ID. Reopen the same draw on demand.
-                    keys=Inline([[key('Открыть и поделиться предсказанием','reopen')]])
+            keys=self.photo_keys(mid,True) if chat==uid and self.db.active(mid) else None
             return await self.say(chat,AGAIN,keys)
         if not self.db.count(): return await self.say(chat,EMPTY)
         self.jobs[uid]=asyncio.create_task(self.predict(uid,chat,day,owner))

@@ -13,8 +13,6 @@ MSK = ZoneInfo("Europe/Moscow")
 LEVEL = 'Уровень просветления'
 REMIND = 'Напомнить завтра'
 DUPES = 'Найти дубликаты'
-SHARE = 'Поделиться предсказанием'
-SHARE_MEME = 'Поделиться мемом'
 RANKS = [(0,'В поисках знака'),(1,'Заблудшая душа'),(7,'Начинающий эзотерик'),
          (30,'Адепт мемологии'),(60,'Магистр случайностей'),(100,'Почётный шаман'),
          (180,'Хранитель древних мемов'),(365,'Человек, познавший истину')]
@@ -77,7 +75,6 @@ class Features:
 
     def photo_keys(self,mid,daily=False,private=True):
         rows=[[button('👍',f'vote:{mid}:up'),button('👎',f'vote:{mid}:down')]]
-        rows.append([K(SHARE if daily else SHARE_MEME,switch_inline_query=self.share_query(mid,daily))])
         if daily and private:
             rows.append([button(REMIND,'clock'),button(LEVEL,'level')])
         return KB(rows)
