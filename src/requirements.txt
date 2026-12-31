@@ -1,0 +1,14 @@
+anyio==4.17.0
+certifi==2026.11.20
+cffi==2.1.1
+h11==0.16.0
+httpcore==1.0.9
+httpx==0.28.1
+idna==3.22
+pillow==12.3.0
+pycparser==3.12
+python-telegram-bot==22.5
+pyvips==3.2.0
+pyvips-binary==8.18.8
+typing_extensions==4.16.0
+tzdata==2026.6

@@ -1,0 +1,11 @@
+[Unit]
+Description=MemOracle %i
+After=docker.service network-online.target
+Wants=docker.service network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/memoracle
+ExecStart=/usr/bin/python3 /opt/memoracle/control/service.py %i
+TimeoutStartSec=20min
+UMask=0077

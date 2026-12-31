@@ -1,0 +1,30 @@
+name: memoracle
+services:
+  bot:
+    build: ./src
+    image: memoracle:production
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 224m
+    pids_limit: 50
+    cpus: 0.50
+    env_file: .env
+    volumes:
+      - ./data:/data
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,time; assert time.time()-os.stat('/tmp/last-poll').st_mtime < 100"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 25s
+    logging:
+      driver: json-file
+      options:
+        max-size: "2m"
+        max-file: "3"

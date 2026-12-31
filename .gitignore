@@ -128,6 +128,13 @@ ENV/
 env.bak/
 venv.bak/
 mems_actual/
+data/
+*.sqlite3*
+*.env.*
+*.tar*
+*.zip
+*.pem
+*.key
 
 # Spyder project settings
 .spyderproject

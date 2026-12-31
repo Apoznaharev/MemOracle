@@ -1,0 +1,9 @@
+[Unit]
+Description=MemOracle release timer
+[Timer]
+Unit=memoracle@release.service
+OnBootSec=90s
+OnUnitInactiveSec=4min
+AccuracySec=10s
+[Install]
+WantedBy=timers.target

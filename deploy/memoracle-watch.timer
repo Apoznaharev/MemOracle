@@ -1,0 +1,9 @@
+[Unit]
+Description=MemOracle watch timer
+[Timer]
+Unit=memoracle@watch.service
+OnBootSec=90s
+OnUnitInactiveSec=1min
+AccuracySec=10s
+[Install]
+WantedBy=timers.target
