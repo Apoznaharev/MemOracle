@@ -41,6 +41,17 @@ class FeaturesTest(unittest.IsolatedAsyncioTestCase):
         await self.app.message(message(3,start))
         self.assertIn('уже нет',self.api.out[-1]['text'])
 
+    async def test_share_existing_prediction_without_reroll(self):
+        self.db.issued_ok(2,self.day,1,False)
+        await self.app.message(message(2,DAILY))
+        self.assertEqual(self.api.out[-1]['text'],AGAIN)
+        self.assertIn('Поделиться предсказанием',str(self.api.out[-1]['reply_markup']))
+        self.assertEqual(self.db.n('SELECT mid FROM shares'),1)
+        self.assertEqual(self.db.n('SELECT count(*) FROM predictions'),1)
+        self.assertFalse(self.app.jobs)
+        await self.app.message(message(2,DAILY,group=True))
+        self.assertIsNone(self.api.out[-1]['reply_markup'])
+
     async def test_vote_and_stats(self):
         await self.app.message(message(5,RANDOM))
         data=self.api.out[-1]['reply_markup'].inline_keyboard[0][0].callback_data

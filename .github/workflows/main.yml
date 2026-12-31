@@ -21,6 +21,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m py_compile deploy/service.py
+          python3 deploy/test_service.py
           touch .env
           docker compose config -q
           docker build -t memoracle:check src
