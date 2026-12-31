@@ -50,6 +50,7 @@ class Catalog:
         CREATE TABLE IF NOT EXISTS counter(val INTEGER);
         CREATE TABLE IF NOT EXISTS votes(uid INTEGER,mid INTEGER,score INTEGER, PRIMARY KEY(uid,mid));
         CREATE TABLE IF NOT EXISTS shares(mid INTEGER PRIMARY KEY,token TEXT UNIQUE);
+        CREATE TABLE IF NOT EXISTS share_photos(mid INTEGER PRIMARY KEY,file_id TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS reminders(uid INTEGER PRIMARY KEY,due TEXT,hour INTEGER,daily INTEGER,retry INTEGER DEFAULT 0);
         CREATE TABLE IF NOT EXISTS pairs(a INTEGER,b INTEGER,ignored INTEGER DEFAULT 0,PRIMARY KEY(a,b));
         CREATE TABLE IF NOT EXISTS activity(uid INTEGER,kind TEXT,ts INTEGER);
@@ -68,9 +69,11 @@ class Catalog:
         return self.one('SELECT * FROM memes WHERE id=? AND active=1',num)
     def count(self):
         return self.n('SELECT count(*) FROM memes WHERE active=1')
-    def remember_file(self,uniq,mid):
+    def remember_file(self,uniq,mid,photo_id=None):
         with self.db:
             self.db.execute('INSERT OR REPLACE INTO telegram_files VALUES(?,?)',(uniq,mid))
+            if photo_id:
+                self.db.execute('INSERT OR REPLACE INTO share_photos VALUES(?,?)',(mid,photo_id))
     def known_file(self,uniq):
         r=self.one('SELECT mid FROM telegram_files JOIN memes ON memes.id=mid WHERE active=1 AND uniq=?',uniq)
         return r[0] if r else None
@@ -125,6 +128,7 @@ class Catalog:
             db.execute('UPDATE memes SET active=0 WHERE id=?',(num,))
             db.execute('DELETE FROM visual WHERE mid=?',(num,))
             db.execute('DELETE FROM telegram_files WHERE mid=?',(num,))
+            db.execute('DELETE FROM share_photos WHERE mid=?',(num,))
         self.path(num,m['ext']).unlink(missing_ok=True)
         return True
     def touch(self,uid,day):

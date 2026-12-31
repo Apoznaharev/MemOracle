@@ -2,7 +2,6 @@ import asyncio
 import tempfile
 import unittest
 from datetime import datetime
-from urllib.parse import urlparse,parse_qs
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
 from oracle import *
@@ -28,11 +27,20 @@ class FeaturesTest(unittest.IsolatedAsyncioTestCase):
         sent=self.api.out[-1]
         buttons=sent['reply_markup'].inline_keyboard
         self.assertEqual(buttons[1][0].text,'Поделиться предсказанием')
-        url=parse_qs(urlparse(buttons[1][0].url).query)['url'][0]
-        self.assertTrue(url.startswith('https://t.me/MemOracle_bot?start=p_'))
-        start='/start '+parse_qs(urlparse(url).query)['start'][0]
+        self.assertIsNone(buttons[1][0].url)
+        self.assertNotIn('caption',sent)
+        token=buttons[1][0].switch_inline_query
+        self.assertTrue(token.startswith('p_'))
+        start='/start '+token
         self.db.db.close()
         self.app.db=self.db=Catalog(self.tmp.name)
+        q=NS(query=token,offset='',answer=AsyncMock())
+        await self.app.inline_photo(q)
+        result=q.answer.await_args.args[0][0]
+        self.assertEqual(result.photo_file_id,'photo_4')
+        self.assertEqual(result.caption,'🔮 Из бота @MemOracle_bot')
+        self.assertIsNone(result.input_message_content)
+        self.assertEqual(self.app.counts(),(1,1))
         await self.app.message(message(3,start))
         self.assertEqual(sent['photo'],self.api.out[-2]['photo'])
         self.assertFalse(self.db.issued(3,self.day))
@@ -45,6 +53,9 @@ class FeaturesTest(unittest.IsolatedAsyncioTestCase):
         self.db.issued_ok(2,self.day,1,False)
         await self.app.message(message(2,DAILY))
         self.assertEqual(self.api.out[-1]['text'],AGAIN)
+        self.assertIn('reopen',str(self.api.out[-1]['reply_markup']))
+        await self.app.callback(cb('reopen',2))
+        self.assertEqual(self.api.out[-1]['photo'],picture(1))
         self.assertIn('Поделиться предсказанием',str(self.api.out[-1]['reply_markup']))
         self.assertEqual(self.db.n('SELECT mid FROM shares'),1)
         self.assertEqual(self.db.n('SELECT count(*) FROM predictions'),1)
@@ -61,24 +72,39 @@ class FeaturesTest(unittest.IsolatedAsyncioTestCase):
         await self.app.message(message(1,STATS))
         self.assertIn('Мемов в колоде — 3',self.api.out[-1]['text'])
 
-    async def test_random_share_link(self):
+    async def test_random_inline_photo(self):
         await self.app.message(message(2,RANDOM))
         sent=self.api.out[-1]
         keys=sent['reply_markup'].inline_keyboard
         self.assertEqual(len(keys),2)
         self.assertEqual(keys[1][0].text,'Поделиться мемом')
-        params=parse_qs(urlparse(keys[1][0].url).query)
-        self.assertNotIn('предсказал',params['text'][0])
-        token=parse_qs(urlparse(params['url'][0]).query)['start'][0]
+        self.assertIsNone(keys[1][0].url)
+        token=keys[1][0].switch_inline_query
         self.assertTrue(token.startswith('m_'))
+        q=NS(query=token,offset='',answer=AsyncMock())
+        await self.app.inline_photo(q)
+        result=q.answer.await_args.args[0][0]
+        self.assertEqual(result.type,'photo')
+        self.assertEqual(result.photo_file_id,'photo_1')
+        self.assertIn('@MemOracle_bot',result.caption)
+        self.assertNotIn('https',result.caption)
+        self.assertFalse(result.input_message_content)
         await self.app.message(message(3,'/start '+token))
         self.assertEqual(self.api.out[-2]['photo'],sent['photo'])
-        self.assertEqual(self.api.out[-2]['reply_markup'].inline_keyboard[1][0].url,keys[1][0].url)
+        self.assertEqual(self.api.out[-2]['reply_markup'].inline_keyboard[1][0].switch_inline_query,token)
         self.assertIn('Вам прислали мем',self.api.out[-1]['text'])
         self.assertEqual(self.db.n('SELECT count(*) FROM predictions'),0)
         self.db.remove(self.db.n('SELECT mid FROM shares'))
+        await self.app.inline_photo(q)
+        self.assertEqual(q.answer.await_args.args[0],[])
         await self.app.message(message(3,'/start '+token))
         self.assertIn('уже нет',self.api.out[-1]['text'])
+
+    async def test_unknown_inline_queries_do_not_list_catalog(self):
+        for text in ('', '123', 'm_'+'x'*20, 'something unrelated'):
+            q=NS(query=text,offset='',answer=AsyncMock())
+            await self.app.inline_photo(q)
+            q.answer.assert_awaited_once_with([],cache_time=0,is_personal=True)
 
     async def test_vote_and_stats(self):
         await self.app.message(message(5,RANDOM))

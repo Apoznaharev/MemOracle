@@ -35,7 +35,8 @@ class API:
     async def send_photo(self,**kw):
         if self.broken: raise TelegramError('test')
         self.out.append(kw)
-        return NS(message_id=len(self.out))
+        n=len(self.out)
+        return NS(message_id=n,photo=[NS(file_unique_id=f'sent_unique_{n}',file_id=f'photo_{n}')])
     async def get_file(self,fid):
         return NS(file_size=100,download_as_bytearray=AsyncMock(return_value=picture(int(fid))))
 
@@ -51,6 +52,13 @@ class Transport(BaseRequest):
         if method=='getMe':
             payload={'id':444,'is_bot':True,'first_name':'Test','username':'MemOracle_bot'}
         elif method=='setMyCommands':
+            payload=True
+        elif method=='answerInlineQuery':
+            result=json.loads(request_data.json_parameters['results'])[0]
+            assert result['type']=='photo' and result['photo_file_id']=='cached-photo'
+            assert result['caption']=='🔮 Из бота @MemOracle_bot'
+            assert result.get('show_caption_above_media') is True
+            assert 'input_message_content' not in result
             payload=True
         else:
             if method=='sendPhoto':
@@ -272,6 +280,11 @@ class Suite(unittest.IsolatedAsyncioTestCase):
         async with Bot('123456:test',request=transport) as bot:
             await bot.set_my_commands([(k,COMMANDS[k]) for k in PUBLIC_COMMANDS])
             app=Oracle(bot,self.db,1,self.sleep,lambda:self.day)
+            self.db.remember_file('cached-unique',1,'cached-photo')
+            payload={'update_id':11,'inline_query':{'id':'1234','from':{'id':1,'is_bot':False,'first_name':'Test'},
+                     'query':app.share_query(1,False),'offset':''}}
+            await app.inline_photo(Update.de_json(payload,bot).inline_query)
+            self.assertIn('answerInlineQuery',transport.calls)
             await app.message(message(1,'/start'))
             await app.message(message(1,DAILY))
             await app.jobs[1]

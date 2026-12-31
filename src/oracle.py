@@ -72,7 +72,13 @@ class Oracle(Features):
         if previous:
             # Keep the original refusal, but make pre-upgrade predictions shareable.
             mid=previous['mid']
-            keys=self.photo_keys(mid,True) if chat==uid and self.db.active(mid) else None
+            keys=None
+            if chat==uid and self.db.active(mid):
+                if self.db.one('SELECT 1 FROM share_photos WHERE mid=?',mid):
+                    keys=self.photo_keys(mid,True)
+                else:
+                    # Old draws have no reusable Telegram photo ID. Reopen the same draw on demand.
+                    keys=Inline([[key('Открыть и поделиться предсказанием','reopen')]])
             return await self.say(chat,AGAIN,keys)
         if not self.db.count(): return await self.say(chat,EMPTY)
         self.jobs[uid]=asyncio.create_task(self.predict(uid,chat,day,owner))
@@ -92,7 +98,9 @@ class Oracle(Features):
                 im.convert('RGB').save(buf,'JPEG',quality=95)
                 data,name=buf.getvalue(),path.stem+'.jpg'
         sent=await self.bot.send_photo(chat_id=chat,photo=data,filename=name,reply_markup=keys)
-        if getattr(sent,'photo',None): self.db.remember_file(sent.photo[-1].file_unique_id,mid)
+        if getattr(sent,'photo',None):
+            photo=sent.photo[-1]
+            self.db.remember_file(photo.file_unique_id,mid,photo.file_id)
         if owner: self.db.remember(self.admin,mid,sent.message_id)
         return True
     async def predict(self,uid,chat,day,owner):
@@ -336,7 +344,7 @@ async def run():
         offset=None
         while True:
             try:
-                batch=await bot.get_updates(offset=offset,timeout=15,allowed_updates=['message','callback_query'])
+                batch=await bot.get_updates(offset=offset,timeout=15,allowed_updates=['message','callback_query','inline_query'])
                 Path('/tmp/last-poll').touch()
             except (InvalidToken,Conflict):
                 raise
@@ -347,7 +355,8 @@ async def run():
             for update in batch:
                 offset=update.update_id+1
                 try:
-                    if update.callback_query: await app.callback(update.callback_query)
+                    if update.inline_query: await app.inline_photo(update.inline_query)
+                    elif update.callback_query: await app.callback(update.callback_query)
                     elif update.message: await app.message(update.message)
                 except Exception as exc:
                     logging.error('Update %s',type(exc).__name__)

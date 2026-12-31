@@ -4,9 +4,9 @@ import re
 import secrets
 import time
 from datetime import datetime, timedelta
-from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 from telegram import InlineKeyboardButton as K, InlineKeyboardMarkup as KB
+from telegram import InlineQueryResultCachedPhoto
 from telegram.error import Forbidden, TelegramError
 
 MSK = ZoneInfo("Europe/Moscow")
@@ -52,20 +52,32 @@ class Features:
     def level_info(self,uid):
         return progress(self.db.n('SELECT count(*) FROM predictions WHERE uid=?',uid))
 
-    def share_url(self,mid,daily=True):
+    def share_query(self,mid,daily=True):
         db=self.db.db
         with db:
             db.execute('INSERT OR IGNORE INTO shares(mid,token) VALUES(?,?)',(mid,secrets.token_urlsafe(15)))
         token=self.db.n('SELECT token FROM shares WHERE mid=?',mid)
         kind='p' if daily else 'm'
-        text=('🔮 Вот что мне сегодня предсказал Мем-Оракул.' if daily else 'Нашёлся мем для тебя!')
-        params=urlencode({'url':f'https://t.me/MemOracle_bot?start={kind}_{token}',
-                          'text':text+' Открой ссылку и нажми «Старт».'})
-        return 'https://t.me/share/url?'+params
+        return f'{kind}_{token}'
+
+    async def inline_photo(self,query):
+        # Only a share button's opaque ID can resolve an image. Never log the user's query.
+        match=re.fullmatch(r'([pm])_([A-Za-z0-9_-]{20})',query.query.strip())
+        results=[]
+        if match and not query.offset:
+            row=self.db.one("""SELECT sp.file_id FROM shares s
+                               JOIN share_photos sp ON sp.mid=s.mid JOIN memes m ON m.id=s.mid
+                               WHERE s.token=? AND m.active=1""",match[2])
+            if row:
+                title='Предсказание на сегодня' if match[1]=='p' else 'Случайный мем'
+                results.append(InlineQueryResultCachedPhoto(
+                    id=match[0],photo_file_id=row[0],title=title,
+                    caption='🔮 Из бота @MemOracle_bot',show_caption_above_media=True))
+        await query.answer(results,cache_time=0,is_personal=True)
 
     def photo_keys(self,mid,daily=False,private=True):
         rows=[[button('👍',f'vote:{mid}:up'),button('👎',f'vote:{mid}:down')]]
-        rows.append([K(SHARE if daily else SHARE_MEME,url=self.share_url(mid,daily))])
+        rows.append([K(SHARE if daily else SHARE_MEME,switch_inline_query=self.share_query(mid,daily))])
         if daily and private:
             rows.append([button(REMIND,'clock'),button(LEVEL,'level')])
         return KB(rows)
@@ -75,7 +87,7 @@ class Features:
         if not item or not self.db.active(item[0]):
             return await self.say(uid,'Этого мема уже нет в колоде. Нажмите /start, чтобы открыть меню.')
         mid=item[0]
-        await self.show(uid,self.db.active(mid),uid==self.admin,keys=self.photo_keys(mid))
+        await self.show(uid,self.db.active(mid),uid==self.admin,keys=self.photo_keys(mid,daily=daily,private=False))
         text=('Это предсказание вам прислали. Своё можно получить отдельно.' if daily else
               'Вам прислали мем. Хотите ещё один? Нажмите «Случайный мем».')
         await self.say(uid,text,self.home(uid))
@@ -112,7 +124,7 @@ class Features:
                         'Вы уже так оценили этот мем' if previous[0]==val else 'Оценка изменена')
         elif not private:
             return False
-        elif data in ('clock','clockday','level','off','predict'):
+        elif data in ('clock','clockday','level','off','predict','reopen'):
             act=data
         elif match:=re.fullmatch(r'time:([01]):(9|13|19)',data):
             daily,h=int(match[1]),int(match[2])
@@ -134,6 +146,12 @@ class Features:
         elif act in ('clock','clockday'): await self.clock_panel(uid,act=='clockday')
         elif act=='level': await self.say(uid,self.level_info(uid),self.home(uid))
         elif act=='predict': await self.request_daily(uid,uid,self.clock(),uid==self.admin)
+        elif act=='reopen':
+            previous=self.db.one('SELECT mid FROM predictions WHERE uid=? AND day=?',uid,self.clock())
+            if previous and self.db.active(previous[0]):
+                await self.show(uid,self.db.active(previous[0]),uid==self.admin,keys=self.photo_keys(previous[0],True))
+            else:
+                await self.say(uid,'Предсказание уже недоступно.',self.home(uid))
         elif act=='off':
             with self.db.db as db: db.execute('DELETE FROM reminders WHERE uid=?',(uid,))
             await self.say(uid,'Напоминания отключены.',self.home(uid))
