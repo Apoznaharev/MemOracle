@@ -14,6 +14,7 @@ LEVEL = 'Уровень просветления'
 REMIND = 'Напомнить завтра'
 DUPES = 'Найти дубликаты'
 SHARE = 'Поделиться предсказанием'
+SHARE_MEME = 'Поделиться мемом'
 RANKS = [(0,'В поисках знака'),(1,'Заблудшая душа'),(7,'Начинающий эзотерик'),
          (30,'Адепт мемологии'),(60,'Магистр случайностей'),(100,'Почётный шаман'),
          (180,'Хранитель древних мемов'),(365,'Человек, познавший истину')]
@@ -51,30 +52,33 @@ class Features:
     def level_info(self,uid):
         return progress(self.db.n('SELECT count(*) FROM predictions WHERE uid=?',uid))
 
-    def share_url(self,mid):
+    def share_url(self,mid,daily=True):
         db=self.db.db
         with db:
             db.execute('INSERT OR IGNORE INTO shares(mid,token) VALUES(?,?)',(mid,secrets.token_urlsafe(15)))
         token=self.db.n('SELECT token FROM shares WHERE mid=?',mid)
-        params=urlencode({'url':f'https://t.me/MemOracle_bot?start=p_{token}',
-                          'text':'🔮 Вот что мне сегодня предсказал Мем-Оракул. Открой ссылку и нажми «Старт».'})
+        kind='p' if daily else 'm'
+        text=('🔮 Вот что мне сегодня предсказал Мем-Оракул.' if daily else 'Нашёлся мем для тебя!')
+        params=urlencode({'url':f'https://t.me/MemOracle_bot?start={kind}_{token}',
+                          'text':text+' Открой ссылку и нажми «Старт».'})
         return 'https://t.me/share/url?'+params
 
     def photo_keys(self,mid,daily=False,private=True):
         rows=[[button('👍',f'vote:{mid}:up'),button('👎',f'vote:{mid}:down')]]
-        if daily:
-            rows.append([K(SHARE,url=self.share_url(mid))])
-            if private:
-                rows.append([button(REMIND,'clock'),button(LEVEL,'level')])
+        rows.append([K(SHARE if daily else SHARE_MEME,url=self.share_url(mid,daily))])
+        if daily and private:
+            rows.append([button(REMIND,'clock'),button(LEVEL,'level')])
         return KB(rows)
 
-    async def shared(self,uid,token):
+    async def shared(self,uid,token,daily=True):
         item=self.db.one('SELECT mid FROM shares WHERE token=?',token)
         if not item or not self.db.active(item[0]):
-            return await self.say(uid,'Этого предсказания уже нет в колоде. Нажмите /start, чтобы получить своё.')
+            return await self.say(uid,'Этого мема уже нет в колоде. Нажмите /start, чтобы открыть меню.')
         mid=item[0]
         await self.show(uid,self.db.active(mid),uid==self.admin,keys=self.photo_keys(mid))
-        await self.say(uid,'Это предсказание вам прислали. Своё можно получить отдельно.',self.home(uid))
+        text=('Это предсказание вам прислали. Своё можно получить отдельно.' if daily else
+              'Вам прислали мем. Хотите ещё один? Нажмите «Случайный мем».')
+        await self.say(uid,text,self.home(uid))
 
     def clock_panel(self,uid,daily=False):
         r=self.db.one('SELECT * FROM reminders WHERE uid=?',uid)

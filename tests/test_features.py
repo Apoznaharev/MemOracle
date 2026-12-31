@@ -52,6 +52,34 @@ class FeaturesTest(unittest.IsolatedAsyncioTestCase):
         await self.app.message(message(2,DAILY,group=True))
         self.assertIsNone(self.api.out[-1]['reply_markup'])
 
+    async def test_removed_count_button(self):
+        self.assertNotIn('how_many',PUBLIC_COMMANDS)
+        for owner in (True,False):
+            keyboard=main_keys(owner)
+            self.assertNotIn(COUNT,str(keyboard))
+            self.assertIn(RANDOM,str(keyboard))
+        await self.app.message(message(1,STATS))
+        self.assertIn('Мемов в колоде — 3',self.api.out[-1]['text'])
+
+    async def test_random_share_link(self):
+        await self.app.message(message(2,RANDOM))
+        sent=self.api.out[-1]
+        keys=sent['reply_markup'].inline_keyboard
+        self.assertEqual(len(keys),2)
+        self.assertEqual(keys[1][0].text,'Поделиться мемом')
+        params=parse_qs(urlparse(keys[1][0].url).query)
+        self.assertNotIn('предсказал',params['text'][0])
+        token=parse_qs(urlparse(params['url'][0]).query)['start'][0]
+        self.assertTrue(token.startswith('m_'))
+        await self.app.message(message(3,'/start '+token))
+        self.assertEqual(self.api.out[-2]['photo'],sent['photo'])
+        self.assertEqual(self.api.out[-2]['reply_markup'].inline_keyboard[1][0].url,keys[1][0].url)
+        self.assertIn('Вам прислали мем',self.api.out[-1]['text'])
+        self.assertEqual(self.db.n('SELECT count(*) FROM predictions'),0)
+        self.db.remove(self.db.n('SELECT mid FROM shares'))
+        await self.app.message(message(3,'/start '+token))
+        self.assertIn('уже нет',self.api.out[-1]['text'])
+
     async def test_vote_and_stats(self):
         await self.app.message(message(5,RANDOM))
         data=self.api.out[-1]['reply_markup'].inline_keyboard[0][0].callback_data

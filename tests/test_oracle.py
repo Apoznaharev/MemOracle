@@ -270,7 +270,7 @@ class Suite(unittest.IsolatedAsyncioTestCase):
     async def test_serialization(self):
         transport=Transport()
         async with Bot('123456:test',request=transport) as bot:
-            await bot.set_my_commands([(k,COMMANDS[k]) for k in ('start','today','random','how_many','suggest')])
+            await bot.set_my_commands([(k,COMMANDS[k]) for k in PUBLIC_COMMANDS])
             app=Oracle(bot,self.db,1,self.sleep,lambda:self.day)
             await app.message(message(1,'/start'))
             await app.message(message(1,DAILY))

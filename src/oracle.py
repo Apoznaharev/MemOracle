@@ -38,13 +38,14 @@ LARGE='Файл слишком велик для обработки. Отпра�
 COMMANDS={'start':HOME,'menu':HOME,'random':RANDOM,'how_many':COUNT,'today':DAILY,'suggest':SUGGEST,
           'admin':ADMIN,'stats':STATS,'review':REVIEW,'order':COUNT,'shufle':'Перемешать мемы',
           'level':LEVEL,'remind':REMIND,'duplicates':DUPES}
+PUBLIC_COMMANDS=('start','today','random','level','remind','suggest')
 def key(text,data): return Key(text,callback_data=data)
 def keyboard(rows,placeholder='Выберите действие на клавиатуре'):
     return ReplyKeyboardMarkup(rows,resize_keyboard=True,is_persistent=True,input_field_placeholder=placeholder)
 def number(mid): return f'№{mid:06d}'
 def counter(n): return f'Непроверенные мемы · {n}'
 def main_keys(admin):
-    buttons=[[DAILY],[RANDOM,COUNT],[LEVEL,REMIND]]
+    buttons=[[DAILY],[RANDOM],[LEVEL,REMIND]]
     if admin: buttons.extend([[ADD],[ADMIN]])
     else: buttons.append([SUGGEST])
     return keyboard(buttons)
@@ -198,9 +199,9 @@ class Oracle(Features):
         day=self.clock()
         if not owner and not db.allow(uid): return
         user=db.touch(uid,day)
-        if private and (shared:=re.fullmatch(r'/start(?:@\w+)? p_([A-Za-z0-9_-]{20})',(msg.text or '').strip())):
+        if private and (shared:=re.fullmatch(r'/start(?:@\w+)? ([pm])_([A-Za-z0-9_-]{20})',(msg.text or '').strip())):
             db.mode(uid,'')
-            return await self.shared(uid,shared[1])
+            return await self.shared(uid,shared[2],daily=shared[1]=='p')
         if private and not owner and text not in (HOME,DAILY,RANDOM,COUNT,SUGGEST,LEVEL,REMIND,'Отмена') and user['mode']!='suggest':
             # Never moderate groups, previous chat history or the owner's private chat.
             try:
@@ -329,7 +330,7 @@ async def run():
         assert bot.username.lower()=='memoracle_bot'
         assert not (await bot.get_webhook_info()).url
         app=Oracle(bot,db,admin)
-        await bot.set_my_commands([(k,COMMANDS[k]) for k in ('start','today','random','level','remind','how_many','suggest')])
+        await bot.set_my_commands([(k,COMMANDS[k]) for k in PUBLIC_COMMANDS])
         maintenance=asyncio.create_task(app.background())
         print('Ready @'+bot.username,'catalog',db.count())
         offset=None
